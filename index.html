@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ThreatScope AI | Cloudflare Assignment</title>
+    <style>
+        :root { --cf-orange: #F48120; --bg-color: #0d0d0d; --term-green: #00ff41; }
+        body { background-color: var(--bg-color); color: #e0e0e0; font-family: 'Courier New', monospace; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+        .container { width: 100%; max-width: 800px; }
+        h1 { color: var(--cf-orange); text-shadow: 0 0 5px rgba(244, 129, 32, 0.5); }
+        .terminal-window { background: #1a1a1a; border: 2px solid #333; border-radius: 8px; padding: 20px; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+        textarea { width: 100%; height: 100px; background: #000; color: var(--term-green); border: 1px solid #333; padding: 10px; font-family: inherit; font-size: 14px; resize: vertical; box-sizing: border-box; }
+        button { background: var(--cf-orange); color: white; border: none; padding: 10px 20px; font-size: 16px; cursor: pointer; margin-top: 10px; font-weight: bold; border-radius: 4px; transition: 0.2s; }
+        button:hover { background: #d66a10; }
+        button:disabled { background: #555; cursor: not-allowed; }
+        #response-area { margin-top: 20px; padding: 15px; border-top: 1px dashed #333; white-space: pre-wrap; line-height: 1.5; color: #fff; }
+        .history-panel { margin-top: 30px; border-top: 2px solid #333; padding-top: 10px; }
+        .history-item { background: #222; padding: 10px; margin-bottom: 5px; cursor: pointer; border-left: 3px solid var(--cf-orange); font-size: 12px; }
+        .history-item:hover { background: #333; }
+        .loading { animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>ThreatScope_AI :: Log Analyzer</h1>
+    <p>Paste a suspicious server log below to identify missing artifacts and generate blocking rules.</p>
+    
+    <div class="terminal-window">
+        <textarea id="logInput" placeholder="ENTER LOG DATA HERE... (e.g., 192.168.1.5 - - [10/Oct/2023:13:55:36] 'GET /login.php?user=admin' OR '1'='1' HTTP/1.1')"></textarea>
+        <br>
+        <button id="analyzeBtn" onclick="analyzeLog()">[ ANALYZE THREAT ]</button>
+        
+        <div id="response-area"></div>
+    </div>
+
+    <div class="history-panel">
+        <h3>>> SESSION MEMORY (Recent Scans)</h3>
+        <div id="historyList"></div>
+    </div>
+</div>
+
+<script>
+    // YOUR WORKER URL
+    const WORKER_URL = "https://security-log-analyzer.geetha-kanikireddy.workers.dev";
+
+    async function analyzeLog() {
+        const input = document.getElementById('logInput').value;
+        const btn = document.getElementById('analyzeBtn');
+        const output = document.getElementById('response-area');
+
+        if (!input) return alert("Please enter a log entry.");
+
+        // UI Updates
+        btn.disabled = true;
+        btn.innerText = "ANALYZING...";
+        output.innerHTML = "<span class='loading'>█ ESTABLISHING UPLINK TO CLOUDFLARE WORKERS AI...</span>";
+
+        try {
+            const response = await fetch(WORKER_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ logEntry: input })
+            });
+
+            const data = await response.json();
+            
+            // Handle the response (Cloudflare AI returns { response: "text" } or just "text")
+            //const resultText = data.response || data; 
+
+            // DEBUG: See exactly what the AI sent back in the browser console
+            console.log("AI Response:", data);
+
+            // Handle different response formats
+            let resultText = "AI Analysis failed to load.";
+            
+            if (typeof data === 'string') {
+                resultText = data;
+            } else if (data.response) {
+                resultText = data.response;
+            } else if (data.result && data.result.response) {
+                resultText = data.result.response; // Sometimes it's nested deep
+            } else {
+                resultText = JSON.stringify(data, null, 2); // Fallback: Show raw data
+            }
+
+            // Typewriter effect
+            output.innerHTML = "";
+            let i = 0;
+            function typeWriter() {
+                if (i < resultText.length) {
+                    output.innerHTML += resultText.charAt(i);
+                    i++;
+                    setTimeout(typeWriter, 10); // Speed of typing
+                }
+            }
+            typeWriter();
+
+            // Save to Memory (History)
+            addToHistory(input, resultText);
+
+        } catch (error) {
+            output.innerHTML = "<span style='color:red'>[ERROR] CONNECTION FAILED: " + error.message + "</span>";
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "[ ANALYZE THREAT ]";
+        }
+    }
+
+    // Simple Session Memory
+    function addToHistory(log, result) {
+        const historyList = document.getElementById('historyList');
+        const div = document.createElement('div');
+        div.className = 'history-item';
+        div.innerText = "> " + log.substring(0, 50) + "...";
+        div.onclick = () => {
+            document.getElementById('logInput').value = log;
+            document.getElementById('response-area').innerText = result;
+        };
+        historyList.prepend(div);
+    }
+</script>
+
+</body>
+</html>
